@@ -26,6 +26,28 @@ export async function listUserDesignSystems(userId: string): Promise<DesignSyste
 	return rows as DesignSystem[];
 }
 
+// Busca um design system só se ele pertencer a uma empresa do usuário
+export async function getUserDesignSystem(
+	userId: string,
+	idDesignSystem: number,
+): Promise<DesignSystem | null> {
+	const rows = await sql`
+		SELECT ds.id_design_system, ds.id_company, ds.title,
+			ds.color_brand, ds.color_text, ds.color_button_bg, ds.color_button_text,
+			ds.font_title, ds.font_text, ds.fontsize_title, ds.fontsize_text,
+			ds.padding_vertical, ds.padding_horizontal, ds.radius_default, ds.radius_button,
+			ds.height_button, ds.height_input, ds.shadow_lg, ds.shadow_sm
+		FROM design_systems ds
+		JOIN companies c ON c.id_company = ds.id_company
+		JOIN user_companies uc ON uc.id_company = c.id_company
+		WHERE ds.id_design_system = ${idDesignSystem}
+			AND uc.id_user = ${userId}
+			AND c.enabled = TRUE
+			AND ds.enabled = TRUE
+	`;
+	return (rows[0] as DesignSystem | undefined) ?? null;
+}
+
 // Só cria se a empresa existir e pertencer ao usuário
 export async function createDesignSystem(
 	userId: string,

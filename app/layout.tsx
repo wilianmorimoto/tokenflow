@@ -18,7 +18,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
 	return (
 		<ClerkProvider>
 			<html lang="pt-BR" className={geologica.variable}>
-				<body className="min-h-screen font-sans antialiased">{children}</body>
+				<body className="min-h-screen font-sans antialiased" suppressHydrationWarning>
+					{children}
+				</body>
 			</html>
 		</ClerkProvider>
 	);
