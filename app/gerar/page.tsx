@@ -24,7 +24,7 @@ export default async function GerarPage() {
 		.filter((group) => group.designSystems.length > 0);
 
 	return (
-		<AppShell title="Geração de código">
+		<AppShell title="Geração de código" fullscreen={groups.length > 0}>
 			{groups.length === 0 ? (
 				<div className="flex flex-col items-start gap-5 rounded-[20px] bg-panel p-8">
 					<p className="text-lg text-subtle">

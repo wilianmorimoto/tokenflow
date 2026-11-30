@@ -16,9 +16,9 @@ type View = "preview" | "code";
 
 const STORAGE_KEY = "frontgen:design-system";
 
-const VIEWPORTS: { id: Viewport; label: string; icon: typeof Monitor }[] = [
+const VIEWPORTS: { id: Viewport; label: string; icon: typeof Monitor; iconClass?: string }[] = [
 	{ id: "mobile", label: "Celular", icon: Smartphone },
-	{ id: "tablet", label: "Tablet", icon: Tablet },
+	{ id: "tablet", label: "Tablet", icon: Tablet, iconClass: "rotate-90" },
 	{ id: "desktop", label: "Desktop", icon: Monitor },
 ];
 
@@ -36,7 +36,8 @@ function errorMessage(status: number, body: { reason?: string } | null): string 
 }
 
 const segmentClass = (active: boolean) =>
-	`inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-mint ${active ? "bg-raised text-mint" : "text-white hover:bg-white/10"
+	`inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-mint ${
+		active ? "bg-raised text-mint" : "text-white hover:bg-white/10"
 	}`;
 
 export function Workspace({ groups }: { groups: SelectGroup[] }) {
@@ -103,7 +104,7 @@ export function Workspace({ groups }: { groups: SelectGroup[] }) {
 			const reader = response.body.getReader();
 			const decoder = new TextDecoder();
 			let text = "";
-			for (; ;) {
+			for (;;) {
 				const { done, value } = await reader.read();
 				if (done) break;
 				text += decoder.decode(value, { stream: true });
@@ -141,9 +142,9 @@ export function Workspace({ groups }: { groups: SelectGroup[] }) {
 	const shownCode = generating ? live : result;
 
 	return (
-		<div className="@container">
-			<div className="grid grid-cols-[minmax(0,1fr)] gap-5 @4xl:grid-cols-[360px_minmax(0,1fr)]">
-				<div className="flex flex-col gap-4 self-start rounded-[20px] bg-panel p-5">
+		<div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(70dvh,1fr)] lg:h-dvh lg:min-h-0 lg:grid-cols-2 lg:grid-rows-1">
+			<div className="flex flex-col justify-end p-5">
+				<div className="flex flex-col gap-4 rounded-[20px] bg-panel p-5">
 					<DesignSystemSelect
 						groups={groups}
 						value={designSystemId}
@@ -162,7 +163,7 @@ export function Workspace({ groups }: { groups: SelectGroup[] }) {
 							onKeyDown={handleKeyDown}
 							placeholder="O que você quer construir hoje?"
 							maxLength={MAX_PROMPT_LENGTH}
-							rows={7}
+							rows={5}
 							className="w-full resize-none rounded-[14px] bg-raised p-4 text-[15px] outline-none placeholder:text-[#9a9a9a] focus-visible:outline-2 focus-visible:outline-mint"
 						/>
 						<p className="mt-1 text-right text-xs text-subtle">
@@ -189,63 +190,62 @@ export function Workspace({ groups }: { groups: SelectGroup[] }) {
 						)}
 					</div>
 				</div>
-
-				<section
-					aria-label="Resultado"
-					className="flex h-[70dvh] min-h-105 flex-col overflow-hidden rounded-[20px] bg-panel"
-				>
-					<div className="flex items-center justify-between gap-2 px-3 py-2">
-						<div className="flex gap-1" role="group" aria-label="Largura do preview">
-							{view === "preview" &&
-								VIEWPORTS.map(({ id, label, icon: Icon }) => (
-									<button
-										key={id}
-										type="button"
-										aria-label={label}
-										aria-pressed={viewport === id}
-										onClick={() => setViewport(id)}
-										className={`grid size-8 place-items-center rounded-lg transition focus-visible:outline-2 focus-visible:outline-mint ${viewport === id ? "bg-raised text-mint" : "text-white hover:bg-white/10"
-											}`}
-									>
-										<Icon aria-hidden className="size-4" />
-									</button>
-								))}
-						</div>
-						<div className="flex gap-1" role="group" aria-label="Modo de exibição">
-							<button
-								type="button"
-								aria-pressed={view === "preview"}
-								onClick={() => setView("preview")}
-								className={segmentClass(view === "preview")}
-							>
-								<Eye aria-hidden className="size-4" />
-								Preview
-							</button>
-							<button
-								type="button"
-								aria-pressed={view === "code"}
-								onClick={() => setView("code")}
-								className={segmentClass(view === "code")}
-							>
-								<Code aria-hidden className="size-4" />
-								Código
-							</button>
-						</div>
-					</div>
-
-					<div className="min-h-0 flex-1">
-						{shownCode === "" && !generating ? (
-							<div className="grid h-full place-items-center bg-[#f2f2f2] p-6 text-center text-[#555555]">
-								O componente gerado aparece aqui.
-							</div>
-						) : view === "preview" ? (
-							<ComponentPreview code={result} viewport={viewport} />
-						) : (
-							<CodeViewer code={shownCode} streaming={generating} />
-						)}
-					</div>
-				</section>
 			</div>
+
+			<section aria-label="Resultado" className="flex min-h-0 flex-col bg-panel">
+				<div className="flex items-center justify-between gap-2 px-3 py-2">
+					<div className="flex gap-1" role="group" aria-label="Largura do preview">
+						{view === "preview" &&
+							VIEWPORTS.map(({ id, label, icon: Icon, iconClass }) => (
+								<button
+									key={id}
+									type="button"
+									aria-label={label}
+									title={label}
+									aria-pressed={viewport === id}
+									onClick={() => setViewport(id)}
+									className={`grid size-8 place-items-center rounded-lg transition focus-visible:outline-2 focus-visible:outline-mint ${
+										viewport === id ? "bg-raised text-mint" : "text-white hover:bg-white/10"
+									}`}
+								>
+									<Icon aria-hidden className={`size-4 ${iconClass ?? ""}`} />
+								</button>
+							))}
+					</div>
+					<div className="flex gap-1" role="group" aria-label="Modo de exibição">
+						<button
+							type="button"
+							aria-pressed={view === "preview"}
+							onClick={() => setView("preview")}
+							className={segmentClass(view === "preview")}
+						>
+							<Eye aria-hidden className="size-4" />
+							Preview
+						</button>
+						<button
+							type="button"
+							aria-pressed={view === "code"}
+							onClick={() => setView("code")}
+							className={segmentClass(view === "code")}
+						>
+							<Code aria-hidden className="size-4" />
+							Código
+						</button>
+					</div>
+				</div>
+
+				<div className="min-h-0 flex-1">
+					{shownCode === "" && !generating ? (
+						<div className="grid h-full place-items-center bg-[#f2f2f2] p-6 text-center text-[#555555]">
+							O componente gerado aparece aqui.
+						</div>
+					) : view === "preview" ? (
+						<ComponentPreview code={result} viewport={viewport} />
+					) : (
+						<CodeViewer code={shownCode} streaming={generating} />
+					)}
+				</div>
+			</section>
 		</div>
 	);
 }

@@ -6,11 +6,11 @@ import { SidebarNav } from "./sidebar-nav";
 type AppShellProps = {
 	title: string;
 	action?: ReactNode;
+	fullscreen?: boolean;
 	children: ReactNode;
 };
 
-// Barra lateral no desktop; no celular vira uma barra no topo
-export function AppShell({ title, action, children }: AppShellProps) {
+export function AppShell({ title, action, fullscreen = false, children }: AppShellProps) {
 	return (
 		<div className="flex min-h-screen flex-col lg:flex-row">
 			<aside className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-panel px-4 py-3 lg:sticky lg:top-0 lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:items-stretch lg:gap-8 lg:px-7.5 lg:py-8">
@@ -38,15 +38,19 @@ export function AppShell({ title, action, children }: AppShellProps) {
 				</div>
 			</aside>
 
-			<main className="flex-1 px-4 py-8 lg:px-15 lg:py-20">
-				<div className="max-w-3xl">
-					<div className="mb-10 flex flex-wrap items-center justify-between gap-4">
-						<h1 className="text-3xl sm:text-5xl">{title}</h1>
-						{action}
+			{fullscreen ? (
+				<main className="min-w-0 flex-1">{children}</main>
+			) : (
+				<main className="flex-1 px-4 py-8 lg:px-15 lg:py-20">
+					<div className="max-w-3xl">
+						<div className="mb-10 flex flex-wrap items-center justify-between gap-4">
+							<h1 className="text-3xl sm:text-5xl">{title}</h1>
+							{action}
+						</div>
+						{children}
 					</div>
-					{children}
-				</div>
-			</main>
+				</main>
+			)}
 		</div>
 	);
 }
