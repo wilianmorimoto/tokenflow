@@ -1,14 +1,15 @@
 import { AppShell } from "../components/app-shell";
 import { requirePageUser } from "../lib/auth";
+import { listUserPromptLogs } from "../lib/prompt-logs";
+import { HistoryList } from "./history-list";
 
 export default async function HistoricoPage() {
-	await requirePageUser();
+	const userId = await requirePageUser();
+	const firstPage = await listUserPromptLogs(userId, null);
 
 	return (
 		<AppShell title="Histórico">
-			<p className="rounded-[20px] bg-panel p-8 text-subtle">
-				O histórico de gerações será implementado nas próximas fases.
-			</p>
+			<HistoryList initial={firstPage} />
 		</AppShell>
 	);
 }
