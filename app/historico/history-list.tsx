@@ -2,13 +2,13 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Code, Trash2 } from "lucide-react";
+import { Code, SquarePen, Trash2 } from "lucide-react";
 import { Button, buttonClassName } from "../components/button";
 import { CodeViewer } from "../components/code-viewer";
 import { Modal } from "../components/modal";
-import type { HistoryItem, HistoryPage } from "../lib/prompt-logs";
+import type { ConversationPage, ConversationSummary } from "../lib/conversations";
 
-type Viewing = { item: HistoryItem; code: string | null; failed: boolean };
+type Viewing = { item: ConversationSummary; code: string | null; failed: boolean };
 
 // Fuso fixo para o servidor e o navegador gerarem o mesmo texto
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -22,7 +22,7 @@ function formatDateTime(iso: string): string {
 const smallButton =
 	"inline-flex h-8 items-center gap-2 rounded-lg px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-mint disabled:opacity-50";
 
-export function HistoryList({ initial }: { initial: HistoryPage }) {
+export function HistoryList({ initial }: { initial: ConversationPage }) {
 	const [items, setItems] = useState(initial.items);
 	const [nextCursor, setNextCursor] = useState(initial.next_cursor);
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -30,7 +30,6 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 	const [viewing, setViewing] = useState<Viewing | null>(null);
 	const [confirmingId, setConfirmingId] = useState<number | null>(null);
 	const [deletingId, setDeletingId] = useState<number | null>(null);
-	const codeCache = useRef(new Map<number, string>());
 	const viewingIdRef = useRef<number | null>(null);
 
 	async function loadMore() {
@@ -38,12 +37,12 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 		setLoadingMore(true);
 		setError(null);
 		try {
-			const response = await fetch(`/api/history?before=${nextCursor}`);
+			const response = await fetch(`/api/conversations?before=${encodeURIComponent(nextCursor)}`);
 			if (!response.ok) throw new Error("request_failed");
-			const page: HistoryPage = await response.json();
+			const page: ConversationPage = await response.json();
 			setItems((current) => {
-				const known = new Set(current.map((item) => item.id_prompt_log));
-				return [...current, ...page.items.filter((item) => !known.has(item.id_prompt_log))];
+				const known = new Set(current.map((item) => item.id_conversation));
+				return [...current, ...page.items.filter((item) => !known.has(item.id_conversation))];
 			});
 			setNextCursor(page.next_cursor);
 		} catch {
@@ -53,20 +52,20 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 		}
 	}
 
-	async function viewCode(item: HistoryItem) {
-		viewingIdRef.current = item.id_prompt_log;
-		const cached = codeCache.current.get(item.id_prompt_log);
-		setViewing({ item, code: cached ?? null, failed: false });
-		if (cached !== undefined) return;
+	// O código final é buscado só ao abrir, para a lista carregar leve
+	async function viewCode(item: ConversationSummary) {
+		viewingIdRef.current = item.id_conversation;
+		setViewing({ item, code: null, failed: false });
 
 		try {
-			const response = await fetch(`/api/history?id=${item.id_prompt_log}`);
+			const response = await fetch(`/api/conversations?id=${item.id_conversation}`);
 			if (!response.ok) throw new Error("request_failed");
-			const { code }: { code: string } = await response.json();
-			codeCache.current.set(item.id_prompt_log, code);
-			if (viewingIdRef.current === item.id_prompt_log) setViewing({ item, code, failed: false });
+			const { conversation }: { conversation: { code_generated: string } } = await response.json();
+			if (viewingIdRef.current === item.id_conversation) {
+				setViewing({ item, code: conversation.code_generated, failed: false });
+			}
 		} catch {
-			if (viewingIdRef.current === item.id_prompt_log) setViewing({ item, code: null, failed: true });
+			if (viewingIdRef.current === item.id_conversation) setViewing({ item, code: null, failed: true });
 		}
 	}
 
@@ -75,19 +74,18 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 		setViewing(null);
 	}
 
-	async function remove(item: HistoryItem) {
-		setDeletingId(item.id_prompt_log);
+	async function remove(item: ConversationSummary) {
+		setDeletingId(item.id_conversation);
 		setError(null);
 		try {
-			const response = await fetch("/api/history", {
+			const response = await fetch("/api/conversations", {
 				method: "DELETE",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ id_prompt_log: item.id_prompt_log }),
+				body: JSON.stringify({ id_conversation: item.id_conversation }),
 			});
 			// 404 significa que o item já tinha sido removido
 			if (!response.ok && response.status !== 404) throw new Error("request_failed");
-			codeCache.current.delete(item.id_prompt_log);
-			setItems((current) => current.filter((other) => other.id_prompt_log !== item.id_prompt_log));
+			setItems((current) => current.filter((other) => other.id_conversation !== item.id_conversation));
 			setConfirmingId(null);
 		} catch {
 			setError("Não foi possível excluir. Tente novamente.");
@@ -111,10 +109,10 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 		<>
 			<ul className="flex flex-col gap-4">
 				{items.map((item) => {
-					const confirming = confirmingId === item.id_prompt_log;
-					const deleting = deletingId === item.id_prompt_log;
+					const confirming = confirmingId === item.id_conversation;
+					const deleting = deletingId === item.id_conversation;
 					return (
-						<li key={item.id_prompt_log} className="rounded-[20px] bg-panel p-5">
+						<li key={item.id_conversation} className="rounded-[20px] bg-panel p-5">
 							<div className="flex items-center justify-between gap-4">
 								<p className="min-w-0 truncate text-[17px]">
 									{item.design_system_title}
@@ -132,12 +130,21 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 
 							<hr className="my-4 border-white/10" />
 
-							<p className="whitespace-pre-wrap wrap-break-word text-[15px] text-subtle">{item.prompt}</p>
+							<p className="whitespace-pre-wrap wrap-break-word text-[15px] text-subtle">{item.title}</p>
+
+							<p className="mt-3 text-sm font-extralight text-subtle">
+								{item.turns === 1 ? "1 prompt" : `${item.turns} prompts`} • Atualizada em{" "}
+								<time dateTime={item.updated_at}>{formatDateTime(item.updated_at)}</time>
+							</p>
 
 							<div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-								<time dateTime={item.created_at} className="text-sm font-extralight text-subtle">
-									{formatDateTime(item.created_at)}
-								</time>
+								<Link
+									href={`/gerar?c=${item.id_conversation}`}
+									className={`${smallButton} text-white hover:bg-white/10`}
+								>
+									<SquarePen aria-hidden className="size-4" />
+									Abrir no gerador
+								</Link>
 
 								{confirming ? (
 									<div className="flex items-center gap-1" role="group" aria-label="Confirmar exclusão">
@@ -162,7 +169,7 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 								) : (
 									<button
 										type="button"
-										onClick={() => setConfirmingId(item.id_prompt_log)}
+										onClick={() => setConfirmingId(item.id_conversation)}
 										className={`${smallButton} text-subtle hover:bg-white/10 hover:text-white`}
 									>
 										<Trash2 aria-hidden className="size-4" />
@@ -199,7 +206,7 @@ export function HistoryList({ initial }: { initial: HistoryPage }) {
 				>
 					<div className="h-[65dvh] overflow-hidden rounded-xl">
 						{viewing.code !== null ? (
-							<CodeViewer code={viewing.code} filename={`componente-${viewing.item.id_prompt_log}.html`} />
+							<CodeViewer code={viewing.code} filename={`componente-${viewing.item.id_conversation}.html`} />
 						) : (
 							<div className="grid h-full place-items-center bg-[#0d1117] text-subtle">
 								{viewing.failed ? "Não foi possível carregar o código." : "Carregando código…"}

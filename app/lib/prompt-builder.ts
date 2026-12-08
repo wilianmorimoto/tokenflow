@@ -1,11 +1,45 @@
 import type { DesignSystemTokens } from "./design-system-tokens";
 
 export const MAX_PROMPT_LENGTH = 2000;
+// Máximo de prompts (alterações) em uma mesma conversa
+export const MAX_TURNS = 20;
+const MAX_TITLE_LENGTH = 80;
 
 export function parsePrompt(value: unknown): string | null {
 	if (typeof value !== "string") return null;
 	const prompt = value.trim();
 	return prompt.length > 0 && prompt.length <= MAX_PROMPT_LENGTH ? prompt : null;
+}
+
+// Título da conversa: o primeiro prompt em uma linha, cortado no limite
+export function buildTitle(prompt: string): string {
+	const oneLine = prompt.replace(/\s+/g, " ").trim();
+	return oneLine.length > MAX_TITLE_LENGTH ? `${oneLine.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : oneLine;
+}
+
+export type ConversationContext = {
+	code: string;
+	previousPrompts: string[];
+};
+
+// Mensagem enviada ao modelo; em continuações inclui o código atual e os pedidos anteriores
+export function buildUserPrompt(prompt: string, context?: ConversationContext): string {
+	if (!context) return prompt;
+
+	const previous = context.previousPrompts.map((item, index) => `${index + 1}. ${item}`).join("\n");
+	return [
+		"<previous_requests>",
+		previous,
+		"</previous_requests>",
+		"",
+		"<current_component>",
+		context.code,
+		"</current_component>",
+		"",
+		"<new_request>",
+		prompt,
+		"</new_request>",
+	].join("\n");
 }
 
 function fontsImport(t: DesignSystemTokens): string {
@@ -60,6 +94,7 @@ Output rules:
 - Prefix every class name with "fg-" so it cannot collide with other styles.
 - Use no JavaScript: no <script>, no inline event handlers. Do not load external resources other than the Google Fonts @import above. Do not use remote images; use CSS or inline SVG instead.
 - Write all visible text in the same language as the user's request.
+- If the message contains a <current_component> block, the user is refining that component: apply the <new_request> to it, keep everything the request does not change, and reply with the complete updated component, not a diff. <previous_requests> only gives context about what was asked before.
 - If the request is not about a user interface component, output a minimal component with one paragraph, written in the user's language, saying that only UI components can be generated.`;
 }
 
@@ -72,7 +107,8 @@ export function stripCodeFences(text: string): string {
 		.trim();
 }
 
-// Versão incremental de stripCodeFences para o streaming: segura o final do texto até saber se é uma cerca de fechamento
+// Versão incremental de stripCodeFences para o streaming: segura o final do texto
+// até saber se é uma cerca de fechamento
 export function createFenceStripper() {
 	const HOLD = 16;
 	let started = false;
@@ -87,10 +123,7 @@ export function createFenceStripper() {
 			started = true;
 		}
 		if (final) {
-			const rest = buffer
-				.trimEnd()
-				.replace(/\r?\n?```$/, "")
-				.trimEnd();
+			const rest = stripCodeFences(buffer);
 			buffer = "";
 			return rest;
 		}
