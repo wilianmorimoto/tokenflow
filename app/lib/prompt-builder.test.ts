@@ -3,7 +3,9 @@ import { DEFAULT_TOKENS } from "./design-system-tokens";
 import {
 	MAX_PROMPT_LENGTH,
 	buildSystemPrompt,
+	buildTitle,
 	buildTokensCss,
+	buildUserPrompt,
 	createFenceStripper,
 	parsePrompt,
 	stripCodeFences,
@@ -56,6 +58,41 @@ describe("buildSystemPrompt", () => {
 		const prompt = buildSystemPrompt({ ...DEFAULT_TOKENS, title: 'Marca "X"' });
 		expect(prompt).toContain(buildTokensCss({ ...DEFAULT_TOKENS, title: 'Marca "X"' }));
 		expect(prompt).toContain('"Marca \\"X\\""');
+	});
+});
+
+describe("buildTitle", () => {
+	it("junta o prompt em uma linha", () => {
+		expect(buildTitle("  botão\n  azul   grande ")).toBe("botão azul grande");
+	});
+
+	it("corta títulos longos em 80 caracteres com reticências", () => {
+		const title = buildTitle("a".repeat(200));
+		expect(title).toHaveLength(80);
+		expect(title.endsWith("…")).toBe(true);
+	});
+
+	it("mantém títulos que cabem no limite", () => {
+		const text = "b".repeat(80);
+		expect(buildTitle(text)).toBe(text);
+	});
+});
+
+describe("buildUserPrompt", () => {
+	it("na primeira geração envia só o prompt", () => {
+		expect(buildUserPrompt("um card")).toBe("um card");
+	});
+
+	it("em continuações inclui pedidos anteriores, código atual e novo pedido, nessa ordem", () => {
+		const message = buildUserPrompt("deixe maior", { code: "<p>oi</p>", previousPrompts: ["um card", "com botão"] });
+		expect(message).toContain("1. um card\n2. com botão");
+		expect(message).toContain("<current_component>\n<p>oi</p>\n</current_component>");
+		expect(message.indexOf("<previous_requests>")).toBeLessThan(message.indexOf("<current_component>"));
+		expect(message.indexOf("<current_component>")).toBeLessThan(message.indexOf("<new_request>\ndeixe maior\n"));
+	});
+
+	it("o prompt de sistema explica como tratar o componente atual", () => {
+		expect(buildSystemPrompt(DEFAULT_TOKENS)).toContain("<current_component>");
 	});
 });
 

@@ -1,14 +1,23 @@
 import { NextResponse } from "next/server";
 import { ensureUser } from "../../lib/auth";
-import { getUserDesignSystem, parseDesignSystemId } from "../../lib/design-systems";
-import { streamComponent } from "../../lib/gemini";
-import { buildSystemPrompt, createFenceStripper, parsePrompt } from "../../lib/prompt-builder";
 import {
-	RATE_LIMIT,
-	RATE_WINDOW_SECONDS,
-	countRecentPrompts,
-	createPromptLog,
-} from "../../lib/prompt-logs";
+	completeTurn,
+	createConversation,
+	getUserConversation,
+	listConversationPrompts,
+	parseConversationId,
+} from "../../lib/conversations";
+import { getUserDesignSystem, parseDesignSystemId } from "../../lib/design-systems";
+import { classifyError, streamComponent } from "../../lib/gemini";
+import {
+	MAX_TURNS,
+	buildSystemPrompt,
+	buildTitle,
+	buildUserPrompt,
+	createFenceStripper,
+	parsePrompt,
+} from "../../lib/prompt-builder";
+import { RATE_LIMIT, RATE_WINDOW_SECONDS, countRecentPrompts } from "../../lib/prompt-logs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,13 +32,25 @@ export async function POST(request: Request) {
 	if (!userId) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
 
 	const body = await readBody(request);
-	const idDesignSystem = parseDesignSystemId(body.id_design_system);
 	const prompt = parsePrompt(body.prompt);
-	if (!idDesignSystem || !prompt) {
+	const requestedConversation = body.id_conversation === undefined ? null : parseConversationId(body.id_conversation);
+	if (!prompt || (body.id_conversation !== undefined && !requestedConversation)) {
 		return NextResponse.json({ error: "invalid_data" }, { status: 400 });
 	}
 
-	// Design systems de outros usuários também retornam 404
+	// Conversas e design systems de outros usuários também retornam 404
+	const conversation = requestedConversation ? await getUserConversation(userId, requestedConversation) : null;
+	if (requestedConversation && !conversation) {
+		return NextResponse.json({ error: "not_found" }, { status: 404 });
+	}
+	if (conversation && conversation.turns >= MAX_TURNS) {
+		return NextResponse.json({ error: "turn_limit" }, { status: 409 });
+	}
+
+	// O design system fica travado na conversa
+	const idDesignSystem = conversation ? conversation.id_design_system : parseDesignSystemId(body.id_design_system);
+	if (!idDesignSystem) return NextResponse.json({ error: "invalid_data" }, { status: 400 });
+
 	const designSystem = await getUserDesignSystem(userId, idDesignSystem);
 	if (!designSystem) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
@@ -40,8 +61,19 @@ export async function POST(request: Request) {
 		);
 	}
 
+	// Continuação: o modelo recebe o código atual e os pedidos anteriores
+	const context =
+		conversation && conversation.code_generated !== ""
+			? {
+					code: conversation.code_generated,
+					previousPrompts: (await listConversationPrompts(userId, conversation.id_conversation)).map(
+						(item) => item.prompt,
+					),
+				}
+			: undefined;
+
 	// Lê o primeiro trecho antes de responder, para devolver um erro JSON se o Gemini falhar logo de início
-	const chunks = streamComponent(buildSystemPrompt(designSystem), prompt);
+	const chunks = streamComponent(buildSystemPrompt(designSystem), buildUserPrompt(prompt, context));
 	const stripper = createFenceStripper();
 	let firstOutput = "";
 	try {
@@ -55,11 +87,19 @@ export async function POST(request: Request) {
 		}
 	} catch (error) {
 		console.error("Falha ao gerar com o Gemini:", error);
-		return NextResponse.json({ error: "generation_failed" }, { status: 502 });
+		const reason = classifyError(error);
+		return NextResponse.json(
+			{ error: "generation_failed", reason },
+			{ status: reason === "missing_api_key" ? 500 : 502 },
+		);
 	}
 	if (firstOutput === "") {
 		return NextResponse.json({ error: "empty_response" }, { status: 502 });
 	}
+
+	const idConversation = conversation
+		? conversation.id_conversation
+		: await createConversation(userId, designSystem.id_design_system, buildTitle(prompt));
 
 	const encoder = new TextEncoder();
 	const stream = new ReadableStream<Uint8Array>({
@@ -78,7 +118,7 @@ export async function POST(request: Request) {
 					code += rest;
 					controller.enqueue(encoder.encode(rest));
 				}
-				await createPromptLog(userId, designSystem.id_design_system, prompt, code);
+				await completeTurn(userId, idConversation, designSystem.id_design_system, prompt, code);
 				controller.close();
 			} catch (error) {
 				console.error("Falha durante a geração:", error);
@@ -92,6 +132,7 @@ export async function POST(request: Request) {
 			"Content-Type": "text/plain; charset=utf-8",
 			"Cache-Control": "no-store",
 			"X-Content-Type-Options": "nosniff",
+			"X-Conversation-Id": String(idConversation),
 		},
 	});
 }
